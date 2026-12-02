@@ -195,6 +195,20 @@ test("Codex Enterprise renders estimated monthly USD without a Unicode quota bar
   });
 });
 
+test("Codex displays native USD spend and adds it to the total without estimating", async () => {
+  const resetAt = Math.floor(Date.now() / 1000) + 86400;
+  await withFetch(async () => json({
+    plan_type: "ent26",
+    rate_limit: null,
+    spend_control: { individual_limit: { unit: "usd", used: "125.50", limit: "500", reset_at: resetAt } },
+  }), async () => {
+    const data = await createUsageLoader({ codexUsdPerCredit: "bad" })(authContext({ "openai-codex": oauth(jwt()) }));
+    const rendered = renderContent(data);
+    assert.match(rendered, /Monthly spend\s+USD 125\.50\/500\.00 used · 25% · reset/);
+    assert.match(rendered.split("\n").at(-1), /Total \(partial\)\s+USD 125\.50 · excludes Claude, Copilot/);
+  });
+});
+
 test("Codex monthly credits handle zero usage and overage without inventing a reset", async () => {
   for (const [used, expectedPct, expectedUsd] of [["0", "0%", "0.00"], ["125", "100%", "5.00"]]) {
     await withFetch(async () => json({
@@ -223,7 +237,7 @@ test("Codex USD conversion matches the screenshot and supports a configured rate
   });
 });
 
-test("Codex skips missing or invalid monthly credit figures", async () => {
+test("Codex skips missing or invalid monthly spend figures", async () => {
   for (const individual_limit of [
     null,
     {},
@@ -234,7 +248,8 @@ test("Codex skips missing or invalid monthly credit figures", async () => {
     { unit: "credit", used: "-1", limit: "100" },
     { unit: "credit", used: "Infinity", limit: "100" },
     { unit: "credit", used: "10\u001b[31m", limit: "100" },
-    { unit: "usd", used: "10", limit: "100" },
+    { unit: "usd", used: "10", limit: "0" },
+    { unit: "eur", used: "10", limit: "100" },
   ]) {
     await withFetch(async () => json({ spend_control: { individual_limit } }), async () => {
       assert.deepEqual(await fetchCodex(authContext({ "openai-codex": oauth(jwt()) })), ["Codex"]);

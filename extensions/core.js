@@ -355,17 +355,19 @@ export async function fetchCodex(ctx, {
   const validAmounts = [spend?.used, spend?.limit].every((value) =>
     (typeof value === "number" || (typeof value === "string" && value.trim() !== ""))
     && Number.isFinite(Number(value)));
-  if (spend?.unit === "credit" && validAmounts && Number(spend.used) >= 0 && Number(spend.limit) > 0) {
-    const rate = Number(codexUsdPerCredit);
+  const inCredits = spend?.unit === "credit";
+  if ((inCredits || spend?.unit === "usd") && validAmounts && Number(spend.used) >= 0 && Number(spend.limit) > 0) {
+    const rate = inCredits ? Number(codexUsdPerCredit) : 1;
+    const label = inCredits ? "Monthly spend (est.)" : "Monthly spend";
     const usedUsd = Number(spend.used) * rate;
     const limitUsd = Number(spend.limit) * rate;
     if (rate > 0 && Number.isFinite(usedUsd) && Number.isFinite(limitUsd)) {
       const resetMs = spend.reset_at == null ? NaN : Number(spend.reset_at) * 1000;
       const reset = Number.isFinite(resetMs) ? ` · reset ${fmtReset(resetMs)}` : "";
-      lines.push(plain("Monthly spend (est.)",
+      lines.push(plain(label,
         `USD ${usedUsd.toFixed(2)}/${limitUsd.toFixed(2)} used · ${Math.round(pct(spend.used, spend.limit))}%${reset}`));
     } else {
-      lines.push(plain("Monthly spend (est.)", "USD unavailable (invalid conversion rate)"));
+      lines.push(plain(label, "USD unavailable (invalid conversion rate)"));
     }
   }
   const banked = Math.max(0, Math.trunc(Number(usage.rate_limit_reset_credits?.available_count) || 0));
@@ -830,19 +832,19 @@ function monthlyUsdTotal(blocks) {
   let estimated = false;
   const missing = [];
   // Sum the displayed USD cents so the total matches the rounded provider rows.
-  const spendRow = /^\s*(?:Extra usage|Monthly spend(?: \(est\.\))?)\s+(?:disabled \()?USD (\d+\.\d{2})(?=[/\s])/;
+  const spendRow = /^\s*(?:Extra usage|Monthly spend( \(est\.\))?)\s+(?:disabled \()?USD (\d+\.\d{2})(?=[/\s])/;
   for (const name of ["Claude", "Codex", "Copilot"]) {
     const block = blocks.find((entry) => entry?.name === name);
     const lines = Array.isArray(block?.lines) ? block.lines.slice(1, 20) : [];
     const match = lines.map((value) => typeof value === "string" ? value.match(spendRow) : null).find(Boolean);
-    const amount = match ? Math.round(Number(match[1]) * 100) : NaN;
+    const amount = match ? Math.round(Number(match[2]) * 100) : NaN;
     if (!Number.isSafeInteger(amount)) {
       missing.push(name);
       continue;
     }
     cents += amount;
     included++;
-    if (name === "Codex") estimated = true;
+    if (match[1]) estimated = true;
   }
   if (!included) return undefined;
   if (!Number.isSafeInteger(cents)) return plain("Total", "USD unavailable (amount too large)");
